@@ -117,6 +117,17 @@ def test_config_validation_clamps_garbage():
     assert cfg["min_consensus_to_buy"] == CFG["min_consensus_to_buy"] and cfg["port"] == 1024
 
 
+def test_live_validation_rejects_garbage():
+    for fn in (lambda: app.jupiter_quote("bad mint!", app.SOL_MINT, 1000, 300),
+               lambda: app.jupiter_quote(app.SOL_MINT, app.SOL_MINT, 0, 300),
+               lambda: app.jupiter_swap({}, "11111111111111111111111111111111"),
+               lambda: app.solana_rpc(CFG, "sendTransaction", [])):
+        try:
+            fn(); raise AssertionError("should have raised")
+        except ValueError:
+            pass
+
+
 if __name__ == "__main__":
     fns = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     for fn in fns:
