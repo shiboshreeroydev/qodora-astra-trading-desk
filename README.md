@@ -1,5 +1,11 @@
 # Qodora Astra Trading Desk v1.0.0 — Paper Trading
 
+![Qodora Astra Trading Desk — live preview](assets/preview.png)
+
+*Preview rendered from a real live scan (22 Dec 2026): 63 pairs scanned,
+10-agent verdicts on the wheel, 1m candles and wheel.log from live data.
+Regenerate anytime with `python3 tools/make_preview.py` (needs Pillow).*
+
 Built from the reference video ("ChatGPT Astra 6.3 Trading Desk": Astra Wheel,
 10 agents, 8 fresh Solana memes, BUY / BLOCK / SELL verdicts, candlestick chart,
 `tail -f wheel.log`) — rebuilt as a **real-data tool**, not a profit simulation.
