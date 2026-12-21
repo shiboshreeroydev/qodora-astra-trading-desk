@@ -2,9 +2,9 @@
 title Qodora Astra Trading Desk - PAPER ONLY
 cd /d "%~dp0"
 echo ============================================================
-echo  Qodora Astra Trading Desk v1.1.0  -  PAPER TRADING ONLY
+echo  Qodora Astra Trading Desk v1.2.0  -  PAPER DEFAULT + PHANTOM LIVE ASSIST
 echo  Live Solana data: DexScreener + GeckoTerminal + RugCheck
-echo  No wallet. No private key. No real trades are placed.
+echo  Live trades sign only in your Phantom wallet. No seed/private key ever.
 echo ============================================================
 echo.
 where py >nul 2>nul

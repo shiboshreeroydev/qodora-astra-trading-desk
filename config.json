@@ -28,5 +28,10 @@
   "partial_take_profit_fraction": 0.5,
   "liquidity_drop_exit_pct": 50.0,
   "min_momentum_agent": 0.45,
-  "min_buy_pressure_agent": 0.45
+  "min_buy_pressure_agent": 0.45,
+  "live_max_sol_per_trade": 0.5,
+  "live_default_sol": 0.05,
+  "live_slippage_bps": 300,
+  "live_max_price_impact_pct": 5.0,
+  "solana_rpc_url": "https://api.mainnet-beta.solana.com"
 }

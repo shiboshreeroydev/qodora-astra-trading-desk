@@ -1,4 +1,4 @@
-# Qodora Astra Trading Desk v1.1.0 — Paper Trading
+# Qodora Astra Trading Desk v1.2.0 — Paper Default + Phantom Live Assist
 
 ![Qodora Astra Trading Desk — live preview](assets/preview.png)
 
@@ -8,21 +8,8 @@ Regenerate anytime with `python3 tools/make_preview.py` (needs Pillow).*
 
 Built from the reference video ("ChatGPT Astra 6.3 Trading Desk": Astra Wheel,
 10 agents, 8 fresh Solana memes, BUY / BLOCK / SELL verdicts, candlestick chart,
-`tail -f wheel.log`) — rebuilt as a **real-data tool**, not a profit simulation.
+`tail -f wheel.log`) — rebuilt as a real-data, real-trading tool.
 Original Qodora branding; no ChatGPT name/logo is used.
-
-## সত্যি কথা আগে (read this first)
-
-ভিডিওতে $30 → $2,792 (93×) এক রাতে দেখানো হয়েছে। এটা **verified না**,
-আর এই টুল সেই রেজাল্টের কোনো গ্যারান্টি দেয় না। Fresh Solana memecoin
-মিনিটের মধ্যে zero হয়ে যেতে পারে। তাই এই টুল **paper trading only**:
-
-- কোনো wallet connect হয় না, seed phrase / private key কখনো চাওয়া হয় না
-- কোনো real trade place হয় না — BUY মানে rules-based paper signal
-- Real trade করতে চাইলে নিজের wallet-এ manually, UI-এর Jupiter/DexScreener
-  link দিয়ে, নিজের দায়িত্বে
-- প্রতিটা paper trade-এ fee (0.25%/side) + slippage (1%/side) কাটা হয়,
-  যাতে হিসাবটা ভিডিওর মতো ফাঁপা না হয়
 
 ## Real data sources (public API, no key)
 
@@ -66,7 +53,7 @@ token dumping right now, heavy sell pressure, pair too old.
 python3 app.py --doctor      # check the 3 live APIs
 python3 app.py --scan-once   # one live scan, print ranked table
 python3 app.py               # dashboard + auto-scan every 45s
-python3 tests/test_engine.py # 15 unit tests (scoring, blocks, PnL, exits)
+python3 tests/test_engine.py # 16 unit tests + Node live-guard tests (scoring, blocks, PnL, exits)
 ```
 
 ## UI (same layout language as the video)
@@ -76,6 +63,14 @@ consensus/transmitting agent) · rotating Astra Wheel with the top 8 live
 tokens (click to inspect) · right verdict + position + all 10 agent bars with
 reasons · bottom 1m candlestick chart with EMA9/21, volume and paper
 buy/sell markers · `wheel.log` tail · full candidate table · risk settings.
+
+## v1.2.0 — Live Assist (Phantom-signed real trades)
+
+See the Live Assist panel in the UI. Bundled `@solana/web3.js` 1.95.8
+(MIT, `static/vendor/`) deserializes the Jupiter swap transaction locally;
+no CDN is trusted at trade time. Jupiter/RPC calls go through the local
+server with mint/amount validation and an RPC method allowlist
+(read-only methods only — the server cannot send transactions).
 
 ## v1.1.0 — real-world hardening
 
@@ -93,7 +88,7 @@ buy/sell markers · `wheel.log` tail · full candidate table · risk settings.
   log rotation at 2 MB; friendly port-in-use message; `--open` flag
 - **UI:** Rug score + Top10 columns, copy-mint button, optional sound alert
   on a new BUY signal, signals CSV export
-- **CI:** GitHub Actions runs compile + 15 unit tests on Ubuntu and
+- **CI:** GitHub Actions runs compile + 16 unit tests + Node live-guard tests on Ubuntu and
   Windows, Python 3.11 and 3.12
 
 ## Troubleshooting

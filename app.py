@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Qodora Astra Trading Desk v1.1.0
+Qodora Astra Trading Desk v1.2.0
 Real-data Solana fresh-memecoin scanner + 10-agent consensus + PAPER trading.
 
 Data (public, no API key, no wallet, no private key ever):
@@ -8,9 +8,10 @@ Data (public, no API key, no wallet, no private key ever):
   - GeckoTerminal : new + trending Solana pools, 1m OHLCV candles
   - RugCheck      : mint/freeze authority, LP lock, holders, risk score
 
-This tool NEVER places a real trade and NEVER asks for a seed phrase or
-private key. Real trades, if you choose to make them, happen manually in
-your own wallet via the DexScreener / Jupiter links in the UI.
+Paper trading is the default. Optional LIVE ASSIST mode builds a Jupiter
+swap that the user signs inside their own Phantom wallet - this tool NEVER
+asks for, sees, or stores a seed phrase or private key, and no trade can
+happen without the user's explicit Phantom approval.
 
 Python 3.10+ standard library only. No pip install needed.
 """
@@ -39,7 +40,7 @@ DATA = ROOT / "data"
 CONFIG_PATH = ROOT / "config.json"
 STATE_PATH = DATA / "state.json"
 LOG_PATH = DATA / "wheel.log"
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 
 DEFAULT_CONFIG = {
     "starting_balance_usd": 30.0,
@@ -71,6 +72,11 @@ DEFAULT_CONFIG = {
     "liquidity_drop_exit_pct": 50.0,
     "min_momentum_agent": 0.45,
     "min_buy_pressure_agent": 0.45,
+    "live_max_sol_per_trade": 0.5,
+    "live_default_sol": 0.05,
+    "live_slippage_bps": 300,
+    "live_max_price_impact_pct": 5.0,
+    "solana_rpc_url": "https://api.mainnet-beta.solana.com",
     "port": 8765,
 }
 
@@ -109,6 +115,8 @@ def validate_config(cfg: dict) -> dict:
         "partial_take_profit_pct": (5, 5000), "partial_take_profit_fraction": (0.05, 0.95),
         "liquidity_drop_exit_pct": (10, 99), "min_momentum_agent": (0, 1),
         "min_buy_pressure_agent": (0, 1), "port": (1024, 65535),
+        "live_max_sol_per_trade": (0.001, 10), "live_default_sol": (0.001, 10),
+        "live_slippage_bps": (10, 2000), "live_max_price_impact_pct": (0.1, 50),
     }
     out = dict(cfg)
     for k, (lo, hi) in ranges.items():
@@ -118,6 +126,8 @@ def validate_config(cfg: dict) -> dict:
             out[k] = DEFAULT_CONFIG[k]
     out["scan_seconds"] = int(out["scan_seconds"]); out["max_open_positions"] = int(out["max_open_positions"])
     out["port"] = int(out["port"])
+    rpc = str(out.get("solana_rpc_url") or DEFAULT_CONFIG["solana_rpc_url"])
+    out["solana_rpc_url"] = rpc if rpc.startswith("https://") else DEFAULT_CONFIG["solana_rpc_url"]
     for k in ("auto_paper_trade", "block_if_mint_authority", "block_if_freeze_authority"):
         out[k] = bool(out.get(k, DEFAULT_CONFIG[k]))
     return out
@@ -823,7 +833,7 @@ class Desk:
                               "age_min": round((now_ts() - p["opened_at"]) / 60, 1)})
         best = max([t["pnl_usd"] for t in trades], default=0)
         return {
-            "version": VERSION, "paper_only": True, "paused": self.paused,
+            "version": VERSION, "paper_only": False, "paper_default": True, "live_assist": True, "paused": self.paused,
             "scanning": self.scanning, "last_scan_at": self.last_scan_at,
             "last_error": self.last_error, "config": self.cfg,
             "cash": round(self.state["cash"], 2), "equity": round(eq, 2),
@@ -836,10 +846,66 @@ class Desk:
             "win_rate": round(wins / len(trades) * 100, 1) if trades else None,
             "best_trade": best, "daily_loss_hit": self.daily_loss_hit(),
             "source_health": SOURCE_HEALTH,
+            "live_trades": self.state.get("live_trades", [])[-30:][::-1],
             "signal_stats": {v: sum(1 for x in self.state.get("signals", []) if x["verdict"] == v)
                              for v in ("BUY", "WATCH", "BLOCK")},
             "agents": AGENT_NAMES,
         }
+
+
+# ---------------------------------------------------------------- live assist
+import re as _re
+_B58 = _re.compile(r"^[1-9A-HJ-NP-Za-km-z]{32,44}$")
+SOL_MINT = "So11111111111111111111111111111111111111112"
+JUPITER = "https://lite-api.jup.ag/swap/v1"
+RPC_ALLOWLIST = {"getBalance", "getTokenAccountsByOwner", "getSignatureStatuses",
+                 "getLatestBlockhash"}
+
+
+def _check_mint(mint: str, label: str) -> str:
+    if not _B58.match(mint or ""):
+        raise ValueError(f"invalid {label}")
+    return mint
+
+
+def jupiter_quote(input_mint: str, output_mint: str, amount: int, slippage_bps: int) -> dict:
+    _check_mint(input_mint, "input mint"); _check_mint(output_mint, "output mint")
+    amount = int(amount)
+    if amount <= 0 or amount > 10**18:
+        raise ValueError("invalid amount")
+    slippage_bps = max(10, min(2000, int(slippage_bps)))
+    q = urllib.parse.urlencode({"inputMint": input_mint, "outputMint": output_mint,
+                                "amount": amount, "slippageBps": slippage_bps})
+    return fetch_json(f"{JUPITER}/quote?{q}", ttl=0, timeout=25)
+
+
+def jupiter_swap(quote: dict, user_public_key: str) -> dict:
+    _check_mint(user_public_key, "wallet public key")
+    if not isinstance(quote, dict) or not quote.get("outAmount"):
+        raise ValueError("invalid quote")
+    body = json.dumps({"quoteResponse": quote, "userPublicKey": user_public_key,
+                       "wrapAndUnwrapSol": True,
+                       "dynamicComputeUnitLimit": True}).encode()
+    req = urllib.request.Request(f"{JUPITER}/swap", data=body, headers={
+        "User-Agent": f"QodoraAstraTradingDesk/{VERSION}",
+        "Content-Type": "application/json", "Accept": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return json.loads(r.read().decode())
+    except urllib.error.HTTPError as e:
+        raise RuntimeError(f"Jupiter swap failed {e.code}: {e.read().decode()[:200]}")
+
+
+def solana_rpc(cfg: dict, method: str, params) -> dict:
+    if method not in RPC_ALLOWLIST:
+        raise ValueError(f"RPC method not allowed: {method}")
+    body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method,
+                       "params": params or []}).encode()
+    req = urllib.request.Request(cfg["solana_rpc_url"], data=body, headers={
+        "User-Agent": f"QodoraAstraTradingDesk/{VERSION}",
+        "Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=25) as r:
+        return json.loads(r.read().decode())
 
 
 def chart_data(pool: str) -> dict:
@@ -889,10 +955,26 @@ class Handler(BaseHTTPRequestHandler):
             if u.path in ("/", "/index.html"):
                 page = (STATIC / "index.html").read_bytes()
                 return self._send(200, page, "text/html; charset=utf-8")
+            if u.path.startswith("/static/"):
+                rel = urllib.parse.unquote(u.path[len("/static/"):])
+                target = (STATIC / rel).resolve()
+                if STATIC.resolve() not in target.parents or not target.is_file():
+                    return self._json({"ok": False, "error": "not found"}, 404)
+                ctype = ("text/javascript" if target.suffix == ".js" else
+                         "text/html; charset=utf-8" if target.suffix == ".html" else
+                         "application/octet-stream")
+                return self._send(200, target.read_bytes(), ctype)
+            if u.path == "/api/live/quote":
+                q = urllib.parse.parse_qs(u.query)
+                return self._json(jupiter_quote(
+                    (q.get("inputMint") or [""])[0], (q.get("outputMint") or [""])[0],
+                    int((q.get("amount") or ["0"])[0]),
+                    int((q.get("slippageBps") or ["300"])[0])))
             if u.path == "/api/state":
                 return self._json(DESK.snapshot())
             if u.path == "/api/health":
-                return self._json({"ok": True, "version": VERSION, "paper_only": True,
+                return self._json({"ok": True, "version": VERSION, "paper_default": True,
+                                   "live_assist": True,
                                    "last_scan_at": DESK.last_scan_at,
                                    "candidates": len(DESK.candidates),
                                    "source_health": SOURCE_HEALTH})
@@ -947,6 +1029,23 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json({"ok": False, "error": "token not in latest scan — scan first"})
                 return self._json(DESK.paper_buy(row, row["consensus"], "manual paper buy",
                                                  size_usd=body.get("size_usd"), manual=True))
+            if u.path == "/api/live/swap":
+                return self._json(jupiter_swap(body.get("quoteResponse") or {},
+                                               body.get("userPublicKey", "")))
+            if u.path == "/api/live/rpc":
+                return self._json(solana_rpc(DESK.cfg, body.get("method", ""),
+                                             body.get("params")))
+            if u.path == "/api/live/record":
+                rec = {k: body.get(k) for k in ("side", "symbol", "mint", "signature",
+                       "amount_sol", "raw_amount", "verdict", "consensus", "confirmed")}
+                rec["ts"] = iso()
+                DESK.state.setdefault("live_trades", []).append(rec)
+                DESK.state["live_trades"] = DESK.state["live_trades"][-200:]
+                DESK._save_state()
+                DESK.log("LIVE", str(rec.get("symbol") or "?"),
+                         f"{rec.get('side')} confirmed={rec.get('confirmed')}",
+                         str(rec.get("signature") or "")[:16])
+                return self._json({"ok": True})
             if u.path == "/api/paper/sell":
                 return self._json(DESK.paper_sell(body.get("mint", ""), "manual paper sell"))
             return self._json({"ok": False, "error": "not found"}, 404)
@@ -978,7 +1077,13 @@ def doctor() -> int:
         except Exception as e:
             ok = False
             print(f"  [FAIL] {name}: {e}")
-    print("  Paper trading only. No wallet / private key is used or requested.")
+    try:
+        jupiter_quote(SOL_MINT, "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", 10_000_000, 300)
+        print("  [OK]   Jupiter quote API reachable (live-assist swaps)")
+    except Exception as e:
+        ok = False; print(f"  [FAIL] Jupiter: {e}")
+    print("  Paper is default. Live assist signs only inside your Phantom wallet;")
+    print("  no seed phrase / private key is ever used or requested.")
     return 0 if ok else 1
 
 
@@ -1021,7 +1126,7 @@ def main(argv=None) -> int:
     if args.open:
         import webbrowser
         threading.Timer(1.0, lambda: webbrowser.open(f"http://127.0.0.1:{cfg['port']}")).start()
-    print(f"Qodora Astra Trading Desk v{VERSION} (PAPER ONLY)")
+    print(f"Qodora Astra Trading Desk v{VERSION} (paper default + Phantom live assist)")
     print(f"Open: http://127.0.0.1:{cfg['port']}")
     print("Ctrl+C to stop.")
     try:
