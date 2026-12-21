@@ -14,5 +14,7 @@ jobs:
           python-version: ${{ matrix.python }}
       - name: Compile
         run: python -m py_compile app.py tools/make_preview.py tests/test_engine.py
+      - name: Live guard tests (Node)
+        run: node --check static/live.js && node tests/test_live.js
       - name: Unit tests
         run: python tests/test_engine.py
