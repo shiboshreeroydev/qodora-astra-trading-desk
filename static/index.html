@@ -45,7 +45,7 @@ footer{color:var(--mut);font-size:12px;margin:16px 0 30px}
 @media(max-width:980px){.grid{grid-template-columns:1fr}.bottom{grid-template-columns:1fr}#wheel{height:440px}}
 </style></head><body><div class="wrap">
 <header>
- <div><h1>Qodora Astra <span>Trading Desk</span> <span class="paper">PAPER ONLY</span></h1>
+ <div><h1>Qodora Astra <span>Trading Desk</span> <span class="paper">PAPER DEFAULT · LIVE ASSIST</span></h1>
  <div class="sub" id="clock">Solana fresh memes · spot · live DexScreener + GeckoTerminal + RugCheck · no wallet, no private key</div></div>
  <div class="bal"><div class="lbl">Paper balance (equity)</div><div class="amt" id="equity">$—</div>
  <div class="sub" id="balSub">—</div></div>
@@ -109,6 +109,25 @@ footer{color:var(--mut);font-size:12px;margin:16px 0 30px}
  <th>Price $</th><th>Liquidity</th><th>Vol 1h</th><th>5m %</th><th>1h %</th><th>Age</th><th>Rug</th><th>Top10</th><th>Why / block reason</th></tr></thead>
  <tbody id="rows"></tbody></table></div></section>
 
+
+<section class="panel" style="margin-top:12px;border-color:#6b4d0c">
+ <b>⚡ Live Assist — real trades, signed in YOUR Phantom wallet</b>
+ <span class="sub">Jupiter swap · every trade needs your Phantom approval · this page never asks for seed phrase/private key</span>
+ <div class="controls">
+  <button id="connectPhantom">Connect Phantom</button>
+  <span class="sub" id="walletInfo">wallet not connected</span>
+  <label class="sub">Buy amount (SOL) <input id="liveAmount" type="number" step="0.01" min="0.001" value="0.05"></label>
+  <label class="sub">Slippage (bps) <input id="liveSlippage" type="number" step="50" min="10" max="2000" value="300"></label>
+  <button id="liveBuyBtn" class="buy">LIVE BUY selected</button>
+  <label class="sub">Sell % <select id="liveSellPct"><option>25</option><option>50</option><option selected>100</option></select></label>
+  <button id="liveSellBtn" class="sell">LIVE SELL selected</button>
+ </div>
+ <label class="sub"><input type="checkbox" id="liveAck" style="width:auto">
+  I understand this is REAL money, fresh memecoins can go to zero in minutes, and no profit is promised.
+  Start tiny (e.g. 0.01–0.05 SOL) and only after paper trading.</label>
+ <div class="sub" id="liveStatus" style="margin-top:8px">Paper mode is on by default. Live BUY is refused for BLOCK verdicts and when price impact is too high.</div>
+</section>
+
 <section class="panel" style="margin-top:12px"><b>Risk settings</b>
  <span class="sub">saved to config.json · fees + slippage are modelled on every paper trade</span>
  <div class="settings" style="margin-top:10px">
@@ -125,15 +144,11 @@ footer{color:var(--mut);font-size:12px;margin:16px 0 30px}
  <span class="sub">Reset clears paper positions/trades (real funds are never touched — there are none here).</span></div>
 </section>
 
-<footer><b>Honest risk note:</b> the reference video shows $30 → $2,792 (93×) in one night. That is
-unverified and is <b>not</b> a promise or a backtest. Fresh Solana memecoins routinely go to zero in minutes;
-liquidity can vanish, and a “BUY” here is only a rules-based paper signal from public data.
-Paper-trade first, check every token yourself on RugCheck/DexScreener, and never trade money you cannot lose.
-This tool never asks for a seed phrase or private key — anyone who does is scamming you.</footer>
+<footer>Paper mode is the default. Live Assist trades are real and signed only in your Phantom wallet — start tiny, check every token on RugCheck/DexScreener, and never share your seed phrase with anyone.</footer>
 </div>
 <script>
 const $=id=>document.getElementById(id);
-let S=null, selected=null, candles=[], angle=0, wheelHits=[];
+let S=null, selected=null, candles=[], angle=0, wheelHits=[]; Object.defineProperty(window,'S',{get:()=>S});
 const fmt$=v=>v==null?"—":"$"+Number(v).toLocaleString(undefined,{maximumFractionDigits:2});
 const fmtBig=v=>v>=1e6?"$"+(v/1e6).toFixed(2)+"M":v>=1e3?"$"+(v/1e3).toFixed(1)+"K":fmt$(v);
 const price=v=>v>=1?v.toFixed(4):v>=0.01?v.toFixed(5):v.toExponential(3);
@@ -291,4 +306,7 @@ $("resetBtn").onclick=async()=>{if(!confirm("Reset paper account? Positions and 
 setInterval(()=>{$("clock").textContent=new Date().toLocaleString()+
  " · Solana fresh memes · spot · live DexScreener + GeckoTerminal + RugCheck · no wallet, no private key";},1000);
 refresh();setInterval(refresh,8000);drawWheel();
-</script></body></html>
+</script>
+<script src="/static/vendor/solana-web3.min.js"></script>
+<script src="/static/live.js"></script>
+</body></html>
