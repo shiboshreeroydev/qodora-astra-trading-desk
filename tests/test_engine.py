@@ -84,6 +84,39 @@ def test_position_size_capped_by_liquidity():
     size = desk.position_size_usd(token(liquidity_usd=10000), 0.95)
     assert size <= 200.01  # 2% of liquidity
 
+def test_partial_take_profit_keeps_rest_riding():
+    desk = app.Desk(dict(CFG)); desk.state = desk._fresh_state(); desk._save_state = lambda: None
+    t = token(); assert desk.paper_buy(t, 0.85, "test", size_usd=10)["ok"]
+    desk.check_exits({t["mint"]: token(price_usd=0.00145)})  # +45% > partial TP 35%
+    assert t["mint"] in desk.state["positions"], "rest must keep riding"
+    assert desk.state["trades"][0]["fraction"] == 0.5
+    assert desk.state["positions"][t["mint"]]["partial_done"] is True
+
+def test_liquidity_drop_exits():
+    desk = app.Desk(dict(CFG)); desk.state = desk._fresh_state(); desk._save_state = lambda: None
+    t = token(); assert desk.paper_buy(t, 0.85, "test", size_usd=10)["ok"]
+    desk.check_exits({t["mint"]: token(price_usd=0.001, liquidity_usd=10000)})  # liq -83%
+    assert not desk.state["positions"]
+    assert "liquidity dropped" in desk.state["trades"][0]["reason"]
+
+def test_weak_momentum_cannot_buy():
+    t = token(price_change={"m5": -18, "h1": -30, "h6": 0, "h24": 0},
+              txns={"m5": {"buys": 10, "sells": 90}, "h1": {"buys": 50, "sells": 200}})
+    s = app.score_token(t, GOOD_RUG, CFG, at=NOW)
+    assert s["verdict"] != "BUY", s
+
+def test_danger_risk_blocks():
+    rug = {**GOOD_RUG, "danger_risks": ["Transfer fee"]}
+    s = app.score_token(token(), rug, CFG, at=NOW)
+    assert s["verdict"] == "BLOCK" and any("danger" in b for b in s["blocks"])
+
+def test_config_validation_clamps_garbage():
+    cfg = app.validate_config({**CFG, "scan_seconds": 1, "max_position_pct": 9999,
+                               "min_consensus_to_buy": "bad", "port": 80})
+    assert cfg["scan_seconds"] == 20 and cfg["max_position_pct"] == 100
+    assert cfg["min_consensus_to_buy"] == CFG["min_consensus_to_buy"] and cfg["port"] == 1024
+
+
 if __name__ == "__main__":
     fns = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     for fn in fns:
