@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Qodora Astra Trading Desk — Paper</title>
+<style>
+:root{--bg:#04070f;--panel:#081120;--panel2:#0a1628;--line:#16283f;--txt:#e8f1ff;--mut:#7d93b2;
+--grn:#2ee6a8;--red:#ff5d73;--blu:#3b82f6;--amb:#ffb020;--cyan:#38e1ff}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(1200px 600px at 50% -10%,#0b1d38,var(--bg));
+color:var(--txt);font:14px/1.45 system-ui,Segoe UI,Roboto,sans-serif}
+a{color:var(--cyan)}button{background:#10233f;color:var(--txt);border:1px solid var(--line);
+border-radius:9px;padding:7px 12px;cursor:pointer;font-weight:600}button:hover{border-color:var(--cyan)}
+button.buy{background:var(--blu)}button.sell{background:#0d9d74}button.warn{background:#3a2a08}
+input,select{background:#0a1830;color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:6px 8px;width:90px}
+.wrap{max-width:1440px;margin:auto;padding:14px}
+header{display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap;align-items:flex-start}
+h1{margin:0;font-size:30px}h1 span{color:var(--blu)}.sub{color:var(--mut);font-size:12.5px}
+.paper{background:#3a2a08;color:var(--amb);border:1px solid #6b4d0c;padding:2px 9px;border-radius:20px;font-weight:800;font-size:11px}
+.bal{text-align:right}.bal .amt{font-size:38px;font-weight:800;color:var(--grn);line-height:1}
+.bal .amt.down{color:var(--red)}.grid{display:grid;grid-template-columns:190px 1fr 300px;gap:12px;margin-top:12px}
+.panel{background:linear-gradient(180deg,var(--panel2),var(--panel));border:1px solid var(--line);
+border-radius:16px;padding:14px;min-width:0}
+.lbl{color:var(--mut);font-size:10.5px;letter-spacing:.14em;text-transform:uppercase}
+.big{font-size:27px;font-weight:800;margin:1px 0 10px}.grn{color:var(--grn)}.red{color:var(--red)}.amb{color:var(--amb)}
+#wheel{width:100%;height:520px;display:block;cursor:pointer}
+.verdict{font-size:24px;font-weight:900;text-align:center;border-radius:12px;padding:12px;margin:8px 0}
+.vBUY{background:var(--blu)}.vSELL{background:#0d9d74}.vBLOCK{background:#5b2330;color:#ffb3bc}.vWATCH{background:#27405f}
+.agent{display:grid;grid-template-columns:104px 1fr 34px;gap:7px;align-items:center;margin:5px 0;font-size:12px}
+.bar{height:7px;background:#122540;border-radius:5px;overflow:hidden}.bar i{display:block;height:100%;background:var(--grn)}
+.bar i.mid{background:var(--amb)}.bar i.low{background:var(--red)}
+.reason{color:var(--mut);font-size:11.5px;margin:-2px 0 6px 111px}
+.bottom{display:grid;grid-template-columns:1.7fr 1fr;gap:12px;margin-top:12px}
+#chart{width:100%;height:340px;display:block}
+.log{font:12px/1.5 ui-monospace,Consolas,monospace;height:340px;overflow:auto}
+.log .row{padding:5px 7px;border-bottom:1px solid #10203a}.tag{padding:1px 7px;border-radius:6px;font-weight:800;font-size:10.5px}
+.tBUY,.tBUY\?{background:var(--blu)}.tSELL{background:#0d9d74}.tBLOCK{background:#3d3d4d;color:#ffb3bc}
+.tSTOP,.tSKIP{background:#5b2330}.tRESET{background:#27405f}
+.controls{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:12px 0}
+table{width:100%;border-collapse:collapse;font-size:12.5px}th,td{padding:7px 8px;border-bottom:1px solid #10203a;text-align:left}
+th{color:var(--mut);font-size:10.5px;letter-spacing:.1em}tr[data-mint]{cursor:pointer}tr.sel{background:#0e2a4d}
+.pill{padding:2px 9px;border-radius:14px;font-weight:800;font-size:11px}
+.pBUY{background:var(--blu)}.pWATCH{background:#27405f}.pBLOCK{background:#3d3d4d;color:#ffb3bc}
+.settings{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}
+.settings label{color:var(--mut);font-size:12px;display:flex;justify-content:space-between;gap:8px;align-items:center}
+footer{color:var(--mut);font-size:12px;margin:16px 0 30px}
+@media(max-width:980px){.grid{grid-template-columns:1fr}.bottom{grid-template-columns:1fr}#wheel{height:440px}}
+</style></head><body><div class="wrap">
+<header>
+ <div><h1>Qodora Astra <span>Trading Desk</span> <span class="paper">PAPER ONLY</span></h1>
+ <div class="sub" id="clock">Solana fresh memes · spot · live DexScreener + GeckoTerminal + RugCheck · no wallet, no private key</div></div>
+ <div class="bal"><div class="lbl">Paper balance (equity)</div><div class="amt" id="equity">$—</div>
+ <div class="sub" id="balSub">—</div></div>
+</header>
+
+<div class="controls">
+ <button id="scanBtn">⟳ Scan now</button>
+ <button id="pauseBtn">Pause auto-scan</button>
+ <label class="sub"><input type="checkbox" id="autoPaper" style="width:auto"> Auto paper-trade BUY signals</label>
+ <button id="buyBtn" class="buy">Paper BUY selected</button>
+ <button id="sellBtn" class="sell">Paper SELL selected</button>
+ <a id="dexLink" target="_blank" rel="noopener">DexScreener ↗</a>
+ <a id="rugLink" target="_blank" rel="noopener">RugCheck ↗</a>
+ <a id="jupLink" target="_blank" rel="noopener">Jupiter (manual, own wallet) ↗</a>
+ <a href="/api/export/trades.csv">Export trades CSV</a>
+ <span class="sub" id="status"></span>
+</div>
+
+<section class="grid">
+ <div class="panel"><div class="lbl">Astra Wheel · 10 agents · fresh memes</div><br>
+  <div class="lbl">Pairs scanned</div><div class="big" id="scanned">0</div>
+  <div class="lbl">Passed (buy/watch)</div><div class="big grn" id="passed">0</div>
+  <div class="lbl">Blocked</div><div class="big red" id="blocked">0</div>
+  <div class="lbl">Consensus (selected)</div><div class="big amb" id="consensus">—</div>
+  <div class="panel" style="padding:10px"><div class="lbl">Transmitting</div>
+   <div id="transmit" class="grn" style="font-weight:800">WAITING FOR SCAN</div>
+   <div class="sub" id="transmitSub">live data, not a simulation of profits</div></div>
+  <br><div class="lbl">Win rate</div><div class="big" id="winrate">—</div>
+  <div class="sub" id="bestTrade"></div>
+ </div>
+
+ <div class="panel"><canvas id="wheel" width="760" height="520"></canvas>
+  <div class="sub" style="text-align:center">Click a token on the wheel or in the table below to inspect its 10 agents.</div></div>
+
+ <div class="panel"><div class="lbl">Astra verdict</div>
+  <div class="verdict vWATCH" id="verdict">—</div>
+  <div id="selName" style="font-weight:800;font-size:17px">No token selected</div>
+  <div class="sub" id="selMeta"></div>
+  <div id="blocks" class="red" style="font-size:12.5px;margin:6px 0"></div>
+  <div class="lbl" style="margin-top:10px">10 agents</div><div id="agents"></div>
+  <div class="lbl" style="margin-top:12px">Open paper positions</div><div id="positions" class="sub">flat — waiting for the wheel</div>
+ </div>
+</section>
+
+<section class="bottom">
+ <div class="panel"><div style="display:flex;justify-content:space-between;flex-wrap:wrap">
+   <b id="chartTitle">Chart — select a token</b><span class="sub" id="chartMeta">1m candles · GeckoTerminal</span></div>
+  <canvas id="chart" width="900" height="340"></canvas></div>
+ <div class="panel"><div style="display:flex;justify-content:space-between">
+   <b>$ tail -f wheel.log</b><span class="sub" id="logCount"></span></div>
+  <div class="log" id="log"></div></div>
+</section>
+
+<section class="panel" style="margin-top:12px"><b>Live candidates</b>
+ <span class="sub">ranked by verdict + consensus · hard BLOCK rules always win over score</span>
+ <div style="overflow:auto"><table><thead><tr><th>#</th><th>Token</th><th>Verdict</th><th>Consensus</th>
+ <th>Price $</th><th>Liquidity</th><th>Vol 1h</th><th>5m %</th><th>1h %</th><th>Age</th><th>Why / block reason</th></tr></thead>
+ <tbody id="rows"></tbody></table></div></section>
+
+<section class="panel" style="margin-top:12px"><b>Risk settings</b>
+ <span class="sub">saved to config.json · fees + slippage are modelled on every paper trade</span>
+ <div class="settings" style="margin-top:10px">
+  <label>Paper balance $ <input id="cfgBalance" type="number" step="1"></label>
+  <label>Min liquidity $ <input id="cfgLiq" type="number" step="500"></label>
+  <label>Min consensus <input id="cfgCons" type="number" step="0.01" min="0.5" max="0.95"></label>
+  <label>Max position % <input id="cfgPos" type="number" step="5"></label>
+  <label>Stop loss % <input id="cfgStop" type="number" step="1"></label>
+  <label>Take profit % <input id="cfgTp" type="number" step="5"></label>
+  <label>Scan every (sec) <input id="cfgScan" type="number" step="5" min="20"></label>
+ </div>
+ <div class="controls"><button id="saveCfg">Save settings</button>
+ <button id="resetBtn" class="warn">Reset paper account</button>
+ <span class="sub">Reset clears paper positions/trades (real funds are never touched — there are none here).</span></div>
+</section>
+
+<footer><b>Honest risk note:</b> the reference video shows $30 → $2,792 (93×) in one night. That is
+unverified and is <b>not</b> a promise or a backtest. Fresh Solana memecoins routinely go to zero in minutes;
+liquidity can vanish, and a “BUY” here is only a rules-based paper signal from public data.
+Paper-trade first, check every token yourself on RugCheck/DexScreener, and never trade money you cannot lose.
+This tool never asks for a seed phrase or private key — anyone who does is scamming you.</footer>
+</div>
+<script>
+const $=id=>document.getElementById(id);
+let S=null, selected=null, candles=[], angle=0, wheelHits=[];
+const fmt$=v=>v==null?"—":"$"+Number(v).toLocaleString(undefined,{maximumFractionDigits:2});
+const fmtBig=v=>v>=1e6?"$"+(v/1e6).toFixed(2)+"M":v>=1e3?"$"+(v/1e3).toFixed(1)+"K":fmt$(v);
+const price=v=>v>=1?v.toFixed(4):v>=0.01?v.toFixed(5):v.toExponential(3);
+async function api(path,body){const r=await fetch(path,body?{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}:{});
+ return r.json();}
+function sel(){return (S?.candidates||[]).find(c=>c.mint===selected)||S?.candidates?.[0];}
+async function refresh(){try{S=await api("/api/state");if(!selected&&S.candidates[0])selected=S.candidates[0].mint;render();}
+ catch(e){$("status").textContent="server unreachable: "+e;}}
+function render(){
+ const eq=S.equity;$("equity").textContent=fmt$(eq);
+ $("equity").className="amt"+(eq<S.start_balance?" down":"");
+ $("balSub").textContent=`${S.growth_x}× from ${fmt$(S.start_balance)} · ${S.trade_count} trades · ${S.wins}W/${S.losses}L · cash ${fmt$(S.cash)}`;
+ $("scanned").textContent=S.scanned.toLocaleString();$("passed").textContent=S.passed;
+ $("blocked").textContent=S.blocked;
+ $("winrate").textContent=S.win_rate==null?"—":S.win_rate+"%";
+ $("bestTrade").textContent=S.trade_count?("best trade "+(S.best_trade>=0?"+":"")+fmt$(S.best_trade)):"no closed paper trades yet";
+ $("status").textContent=(S.scanning?"scanning live pairs…":S.last_scan_at?
+   "last scan "+new Date(S.last_scan_at*1000).toLocaleTimeString():"waiting for first scan")
+   +(S.daily_loss_hit?" · DAILY LOSS LIMIT HIT — buys paused":"")
+   +(S.last_error?" · data note: "+S.last_error:"");
+ $("pauseBtn").textContent=S.paused?"Resume auto-scan":"Pause auto-scan";
+ $("autoPaper").checked=!!S.config.auto_paper_trade;
+ const c=sel();
+ if(c){selected=c.mint;$("consensus").textContent=c.consensus.toFixed(2);
+  const v=$("verdict");v.textContent=c.verdict;v.className="verdict v"+c.verdict;
+  $("selName").textContent="$"+c.symbol+"  ·  "+c.name;
+  $("selMeta").innerHTML=`${c.dex||""} · price $${price(c.price_usd)} · liq ${fmtBig(c.liquidity_usd)} · FDV ${fmtBig(c.fdv||c.mcap)}<br><span style="word-break:break-all">${c.mint}</span>`;
+  $("blocks").innerHTML=c.blocks.map(b=>"⛔ "+b).join("<br>");
+  $("agents").innerHTML=c.agents.map(a=>`<div class="agent"><span>${a.name}</span>
+   <span class="bar"><i class="${a.score<.45?"low":a.score<.7?"mid":""}" style="width:${a.score*100}%"></i></span>
+   <span>${a.score.toFixed(2)}</span></div><div class="reason">${a.reason}</div>`).join("");
+  const top=[...c.agents].sort((a,b)=>b.score-a.score)[0];
+  $("transmit").textContent=top.name.toUpperCase();$("transmitSub").textContent=top.reason;
+  $("dexLink").href=c.url;$("rugLink").href=c.rugcheck_url;$("jupLink").href=c.jupiter_url;
+  $("chartTitle").textContent=c.symbol+"/SOL · 1m · SPOT";
+  if(window._chartPool!==c.pair){window._chartPool=c.pair;loadChart(c.pair);}
+ }
+ $("positions").innerHTML=S.positions.length?S.positions.map(p=>
+  `<div style="margin:6px 0"><b>$${p.symbol}</b> ${fmt$(p.value_usd)} ·
+   <span class="${p.pnl_pct>=0?"grn":"red"}">${p.pnl_pct>=0?"+":""}${p.pnl_pct}%</span>
+   · ${p.age_min}m · entry ${price(p.entry_price)}</div>`).join(""):"flat — waiting for the wheel";
+ $("rows").innerHTML=S.candidates.map((c,i)=>`<tr data-mint="${c.mint}" class="${c.mint===selected?"sel":""}">
+  <td>${i+1}</td><td><b>$${c.symbol}</b><br><span class="sub">${c.dex||""}</span></td>
+  <td><span class="pill p${c.verdict}">${c.verdict}</span></td><td>${c.consensus.toFixed(2)}</td>
+  <td>${price(c.price_usd)}</td><td>${fmtBig(c.liquidity_usd)}</td><td>${fmtBig(c.volume.h1||0)}</td>
+  <td class="${c.price_change.m5>=0?"grn":"red"}">${c.price_change.m5.toFixed(1)}%</td>
+  <td class="${c.price_change.h1>=0?"grn":"red"}">${c.price_change.h1.toFixed(1)}%</td>
+  <td>${c.age_hours==null?"—":c.age_hours<1?Math.round(c.age_hours*60)+"m":c.age_hours.toFixed(1)+"h"}</td>
+  <td class="sub">${c.blocks[0]||[...c.agents].sort((a,b)=>b.score-a.score)[0].reason}</td></tr>`).join("");
+ document.querySelectorAll("tr[data-mint]").forEach(tr=>tr.onclick=()=>{selected=tr.dataset.mint;window._chartPool=null;render();});
+ $("log").innerHTML=S.log.map(l=>`<div class="row"><span class="sub">${l.time}</span>
+  <span class="tag t${l.kind.replace("?","")}">${l.kind}</span> <b>$${l.symbol}</b>
+  <span style="float:right">${l.extra||""}</span><br><span class="sub">↳ ${l.msg}</span></div>`).join("");
+ $("logCount").textContent=S.log.length+" lines";
+ const cfg=S.config;
+ if(document.activeElement.tagName!=="INPUT"){
+  $("cfgBalance").value=cfg.starting_balance_usd;$("cfgLiq").value=cfg.min_liquidity_usd;
+  $("cfgCons").value=cfg.min_consensus_to_buy;$("cfgPos").value=cfg.max_position_pct;
+  $("cfgStop").value=cfg.stop_loss_pct;$("cfgTp").value=cfg.take_profit_pct;$("cfgScan").value=cfg.scan_seconds;}
+}
+async function loadChart(pool){if(!pool)return;try{const d=await api("/api/chart?pool="+encodeURIComponent(pool));
+ candles=d.candles||[];$("chartMeta").textContent=candles.length?
+  `1m candles · ${candles.length} bars · last $${price(candles[candles.length-1].c)}`:"no candle data for this pool yet";
+ drawChart();}catch(e){$("chartMeta").textContent="chart data unavailable: "+e;}}
+function ema(vals,n){const k=2/(n+1);let e=vals[0];return vals.map(v=>e=v*k+e*(1-k));}
+function drawChart(){const cv=$("chart"),x=cv.getContext("2d"),W=cv.width,H=cv.height;
+ x.clearRect(0,0,W,H);if(!candles.length){x.fillStyle="#7d93b2";x.font="15px system-ui";
+  x.fillText("No 1m candles returned for this pool yet — try another token.",30,50);return;}
+ const pad=64,ph=H-70,hi=Math.max(...candles.map(c=>c.h)),lo=Math.min(...candles.map(c=>c.l)),rg=(hi-lo)||hi*0.01||1;
+ const vmax=Math.max(...candles.map(c=>c.v),1),bw=(W-pad-14)/candles.length;
+ const Y=v=>12+(hi-v)/rg*(ph-24);
+ x.strokeStyle="#16283f";x.fillStyle="#7d93b2";x.font="11px system-ui";
+ for(let i=0;i<=4;i++){const v=lo+rg*i/4,y=Y(v);x.beginPath();x.moveTo(8,y);x.lineTo(W-pad,y);x.stroke();
+  x.fillText(price(v),W-pad+6,y+4);}
+ candles.forEach((c,i)=>{const cx=8+i*bw+bw/2,up=c.c>=c.o,col=up?"#2ee6a8":"#ff5d73";
+  x.strokeStyle=col;x.fillStyle=col;x.beginPath();x.moveTo(cx,Y(c.h));x.lineTo(cx,Y(c.l));x.stroke();
+  const y1=Y(Math.max(c.o,c.c)),y2=Y(Math.min(c.o,c.c));
+  x.fillRect(cx-Math.max(1,bw*0.32),y1,Math.max(2,bw*0.64),Math.max(1.5,y2-y1));
+  x.globalAlpha=.55;const vh=c.v/vmax*46;x.fillRect(cx-Math.max(1,bw*0.32),H-14-vh,Math.max(2,bw*0.64),vh);x.globalAlpha=1;});
+ [[9,"#38e1ff"],[21,"#8b7bff"]].forEach(([n,col])=>{const e=ema(candles.map(c=>c.c),n);
+  x.strokeStyle=col;x.lineWidth=1.4;x.beginPath();
+  e.forEach((v,i)=>{const cx=8+i*bw+bw/2;i?x.lineTo(cx,Y(v)):x.moveTo(cx,Y(v));});x.stroke();x.lineWidth=1;});
+ // paper trade markers for selected token
+ const c=sel();if(c&&S){const marks=[];
+  S.positions.filter(p=>p.mint===c.mint).forEach(p=>marks.push([p.opened_at,p.raw_entry_price||p.entry_price,"Buy","#3b82f6"]));
+  S.trades.filter(t=>t.mint===c.mint).forEach(t=>marks.push([Date.parse(t.closed_at)/1000,t.exit_price,(t.pnl_usd>=0?"+":"")+"$"+t.pnl_usd,"#0d9d74"]));
+  marks.forEach(([ts,pr,label,col])=>{let bi=0,bd=1e18;candles.forEach((k,i)=>{const d=Math.abs(k.t-ts);if(d<bd){bd=d;bi=i;}});
+   const cx=8+bi*bw+bw/2,y=Y(Math.min(hi,Math.max(lo,pr)));
+   x.fillStyle=col;x.beginPath();x.arc(cx,y,4,0,7);x.fill();
+   x.font="bold 11px system-ui";x.fillText(label,Math.min(cx+7,W-pad-46),y-7);});}
+}
+const COLORS=["#ffd23f","#ff8fab","#38e1ff","#2ee6a8","#ff7a45","#8b7bff","#4da3ff","#ff5d73"];
+function drawWheel(){const cv=$("wheel"),x=cv.getContext("2d"),W=cv.width,H=cv.height,cx=W/2,cy=H/2,R=Math.min(W,H)/2-58;
+ x.clearRect(0,0,W,H);angle+=0.0016;wheelHits=[];
+ const toks=(S?.candidates||[]).slice(0,8);
+ // segment ring
+ for(let i=0;i<96;i++){const a=angle+i/96*Math.PI*2;
+  x.strokeStyle=i%9===0?"#ffb020":i%5===0?"#ff5d73":"#1d7a5f";x.lineWidth=7;
+  x.beginPath();x.arc(cx,cy,R,a,a+0.045);x.stroke();}
+ x.lineWidth=1;x.strokeStyle="#1c3a5f";x.beginPath();x.arc(cx,cy,R-52,0,7);x.stroke();
+ // 10 agent dots
+ const icons=["💧","🔒","🛡","👥","📈","📊","🎯","✨","💬","⚖"];
+ icons.forEach((ic,i)=>{const a=-angle*1.4+i/10*Math.PI*2,px=cx+Math.cos(a)*(R-52),py=cy+Math.sin(a)*(R-52);
+  x.fillStyle="#0d1f3a";x.beginPath();x.arc(px,py,17,0,7);x.fill();x.strokeStyle="#27405f";x.stroke();
+  x.font="14px system-ui";x.textAlign="center";x.fillText(ic,px,py+5);});
+ // centre
+ x.strokeStyle="#38e1ff";x.lineWidth=2;x.beginPath();x.arc(cx,cy,62,angle*3,angle*3+5.2);x.stroke();x.lineWidth=1;
+ x.fillStyle="#e8f1ff";x.font="900 44px system-ui";x.textAlign="center";x.fillText("Q",cx,cy+4);
+ x.font="700 12px system-ui";x.fillStyle="#7d93b2";x.fillText("ASTRA · 10 AGENTS",cx,cy+26);
+ if(!toks.length){x.fillStyle="#7d93b2";x.font="15px system-ui";
+  x.fillText("Scanning live Solana pairs…",cx,cy+96);}
+ toks.forEach((t,i)=>{const a=angle+i/toks.length*Math.PI*2-Math.PI/2;
+  const px=cx+Math.cos(a)*R,py=cy+Math.sin(a)*R;
+  wheelHits.push({mint:t.mint,x:px*(cv.clientWidth/W),y:py*(cv.clientHeight/H)});
+  x.fillStyle=COLORS[i%8];x.beginPath();x.arc(px,py,t.mint===selected?27:23,0,7);x.fill();
+  if(t.mint===selected){x.strokeStyle="#fff";x.lineWidth=2.5;x.stroke();x.lineWidth=1;}
+  x.fillStyle="#081120";x.font="900 14px system-ui";x.fillText(t.symbol.slice(0,2).toUpperCase(),px,py+5);
+  x.fillStyle="#e8f1ff";x.font="700 12px system-ui";
+  const lx=cx+Math.cos(a)*(R+38),ly=cy+Math.sin(a)*(R+38);
+  x.fillText("$"+t.symbol,lx,ly);
+  x.fillStyle=t.verdict==="BUY"?"#2ee6a8":t.verdict==="BLOCK"?"#ff5d73":"#ffb020";
+  x.font="700 11px system-ui";x.fillText(t.verdict+" "+t.consensus.toFixed(2),lx,ly+15);});
+ requestAnimationFrame(drawWheel);}
+$("wheel").onclick=e=>{const r=e.target.getBoundingClientRect(),mx=e.clientX-r.left,my=e.clientY-r.top;
+ const hit=wheelHits.find(h=>Math.hypot(h.x-mx,h.y-my)<42);
+ if(hit){selected=hit.mint;window._chartPool=null;render();}};
+$("scanBtn").onclick=async()=>{$("status").textContent="scanning…";await api("/api/scan",{});refresh();};
+$("pauseBtn").onclick=async()=>{await api("/api/pause",{paused:!S.paused});refresh();};
+$("autoPaper").onchange=async e=>{await api("/api/config",{auto_paper_trade:e.target.checked});refresh();};
+$("buyBtn").onclick=async()=>{const c=sel();if(!c)return;
+ const r=await api("/api/paper/buy",{mint:c.mint});alert(r.ok?`Paper BUY $${c.symbol} ${fmt$(r.size_usd)}`:"Not bought: "+r.error);refresh();};
+$("sellBtn").onclick=async()=>{const c=sel();if(!c)return;
+ const r=await api("/api/paper/sell",{mint:c.mint});alert(r.ok?`Paper SELL $${c.symbol} PnL ${fmt$(r.pnl_usd)}`:"Not sold: "+r.error);refresh();};
+$("saveCfg").onclick=async()=>{await api("/api/config",{
+ min_liquidity_usd:+$("cfgLiq").value,min_consensus_to_buy:+$("cfgCons").value,
+ max_position_pct:+$("cfgPos").value,stop_loss_pct:+$("cfgStop").value,
+ take_profit_pct:+$("cfgTp").value,scan_seconds:+$("cfgScan").value});
+ alert("Settings saved to config.json");refresh();};
+$("resetBtn").onclick=async()=>{if(!confirm("Reset paper account? Positions and trade history will be cleared."))return;
+ await api("/api/reset",{balance:+$("cfgBalance").value||30});refresh();};
+setInterval(()=>{$("clock").textContent=new Date().toLocaleString()+
+ " · Solana fresh memes · spot · live DexScreener + GeckoTerminal + RugCheck · no wallet, no private key";},1000);
+refresh();setInterval(refresh,8000);drawWheel();
+</script></body></html>
