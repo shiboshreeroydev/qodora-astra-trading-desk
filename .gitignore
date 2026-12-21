@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+data/state.json
+data/wheel.log
+data/*.tmp
+*.zip
+.env
