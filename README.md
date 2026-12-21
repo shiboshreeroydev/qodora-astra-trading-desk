@@ -1,8 +1,8 @@
-# Qodora Astra Trading Desk v1.0.0 — Paper Trading
+# Qodora Astra Trading Desk v1.1.0 — Paper Trading
 
 ![Qodora Astra Trading Desk — live preview](assets/preview.png)
 
-*Preview rendered from a real live scan (22 Dec 2026): 63 pairs scanned,
+*Preview rendered from a real live scan (22 Dec 2026):
 10-agent verdicts on the wheel, 1m candles and wheel.log from live data.
 Regenerate anytime with `python3 tools/make_preview.py` (needs Pillow).*
 
@@ -66,7 +66,7 @@ token dumping right now, heavy sell pressure, pair too old.
 python3 app.py --doctor      # check the 3 live APIs
 python3 app.py --scan-once   # one live scan, print ranked table
 python3 app.py               # dashboard + auto-scan every 45s
-python3 tests/test_engine.py # 10 unit tests (scoring, blocks, PnL, exits)
+python3 tests/test_engine.py # 15 unit tests (scoring, blocks, PnL, exits)
 ```
 
 ## UI (same layout language as the video)
@@ -76,6 +76,35 @@ consensus/transmitting agent) · rotating Astra Wheel with the top 8 live
 tokens (click to inspect) · right verdict + position + all 10 agent bars with
 reasons · bottom 1m candlestick chart with EMA9/21, volume and paper
 buy/sell markers · `wheel.log` tail · full candidate table · risk settings.
+
+## v1.1.0 — real-world hardening
+
+- **Resilient data layer:** 429 rate-limit backoff (respects Retry-After),
+  retries, and stale-cache fallback so one API hiccup never kills the desk;
+  per-source health dots (DexScreener / GeckoTerminal / RugCheck) in the UI
+- **Stricter BUY gate:** consensus alone is not enough — Momentum and
+  Buy Pressure agents must also pass; RugCheck "danger" risks hard-block
+- **Better exits:** partial take-profit (+35% sells half, rest rides the
+  trailing stop) and a liquidity-drop exit (pool liquidity −50% from entry
+  = get out before it vanishes)
+- **Signal history:** every verdict change is recorded (last 500) with
+  BUY/WATCH/BLOCK counts and CSV export, so you can audit the desk
+- **Config validation:** garbage settings are clamped, never crash the app;
+  log rotation at 2 MB; friendly port-in-use message; `--open` flag
+- **UI:** Rug score + Top10 columns, copy-mint button, optional sound alert
+  on a new BUY signal, signals CSV export
+- **CI:** GitHub Actions runs compile + 15 unit tests on Ubuntu and
+  Windows, Python 3.11 and 3.12
+
+## Troubleshooting
+
+| Problem | Fix |
+|---|---|
+| `Python was not found` | Install Python 3.10+ from python.org, tick "Add python.exe to PATH", re-run RUN-WINDOWS.bat |
+| `Port 8765 is already in use` | Desk is probably already running — open http://127.0.0.1:8765, or run `python app.py --port 8766` |
+| Doctor shows an API FAIL | Check internet; public APIs rate-limit briefly — the desk retries and uses cached data, wait a minute |
+| No BUY signals | Normal. Hard BLOCK rules are strict on purpose; check the candidate table's block reasons |
+| Balance/positions look old | State persists in `data/state.json`; use "Reset paper account" in the UI for a fresh start |
 
 ## Honest limits
 

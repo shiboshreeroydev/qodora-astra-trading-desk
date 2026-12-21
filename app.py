@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Qodora Astra Trading Desk v1.0.0
+Qodora Astra Trading Desk v1.1.0
 Real-data Solana fresh-memecoin scanner + 10-agent consensus + PAPER trading.
 
 Data (public, no API key, no wallet, no private key ever):
@@ -39,7 +39,7 @@ DATA = ROOT / "data"
 CONFIG_PATH = ROOT / "config.json"
 STATE_PATH = DATA / "state.json"
 LOG_PATH = DATA / "wheel.log"
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 
 DEFAULT_CONFIG = {
     "starting_balance_usd": 30.0,
@@ -66,6 +66,11 @@ DEFAULT_CONFIG = {
     "block_if_freeze_authority": True,
     "max_top10_holder_pct": 55.0,
     "max_rugcheck_score_normalised": 60.0,
+    "partial_take_profit_pct": 35.0,
+    "partial_take_profit_fraction": 0.5,
+    "liquidity_drop_exit_pct": 50.0,
+    "min_momentum_agent": 0.45,
+    "min_buy_pressure_agent": 0.45,
     "port": 8765,
 }
 
@@ -84,7 +89,38 @@ def load_config() -> dict:
                 cfg.update({k: v for k, v in user.items() if k in DEFAULT_CONFIG})
         except Exception:
             pass
-    return cfg
+    return validate_config(cfg)
+
+
+def validate_config(cfg: dict) -> dict:
+    """Clamp every numeric setting to a sane range; never crash on bad config."""
+    ranges = {
+        "starting_balance_usd": (1, 1_000_000), "scan_seconds": (20, 3600),
+        "min_liquidity_usd": (0, 10_000_000), "min_volume_h1_usd": (0, 100_000_000),
+        "min_consensus_to_buy": (0.5, 0.98), "max_position_pct": (1, 100),
+        "min_position_usd": (0.1, 100_000), "max_open_positions": (1, 20),
+        "max_position_liquidity_pct": (0.1, 25), "stop_loss_pct": (-95, -1),
+        "take_profit_pct": (5, 5000), "trailing_activate_pct": (1, 1000),
+        "trailing_stop_pct": (1, 90), "time_stop_minutes": (5, 10080),
+        "daily_loss_limit_pct": (-95, -1), "cooldown_minutes": (0, 10080),
+        "fee_pct_per_side": (0, 10), "slippage_pct_per_side": (0, 25),
+        "max_token_age_hours": (1, 8760), "max_top10_holder_pct": (5, 100),
+        "max_rugcheck_score_normalised": (0, 100),
+        "partial_take_profit_pct": (5, 5000), "partial_take_profit_fraction": (0.05, 0.95),
+        "liquidity_drop_exit_pct": (10, 99), "min_momentum_agent": (0, 1),
+        "min_buy_pressure_agent": (0, 1), "port": (1024, 65535),
+    }
+    out = dict(cfg)
+    for k, (lo, hi) in ranges.items():
+        try:
+            out[k] = max(lo, min(hi, float(out.get(k, DEFAULT_CONFIG[k]))))
+        except (TypeError, ValueError):
+            out[k] = DEFAULT_CONFIG[k]
+    out["scan_seconds"] = int(out["scan_seconds"]); out["max_open_positions"] = int(out["max_open_positions"])
+    out["port"] = int(out["port"])
+    for k in ("auto_paper_trade", "block_if_mint_authority", "block_if_freeze_authority"):
+        out[k] = bool(out.get(k, DEFAULT_CONFIG[k]))
+    return out
 
 
 def save_config(cfg: dict) -> None:
@@ -114,6 +150,14 @@ def clamp(x: float, lo=0.0, hi=1.0) -> float:
 # ---------------------------------------------------------------- HTTP fetch
 _cache: dict[str, tuple[float, object]] = {}
 _cache_lock = threading.Lock()
+SOURCE_HEALTH: dict[str, dict] = {}
+
+
+def _source_of(url: str) -> str:
+    host = urllib.parse.urlparse(url).netloc
+    return {"api.dexscreener.com": "DexScreener",
+            "api.geckoterminal.com": "GeckoTerminal",
+            "api.rugcheck.xyz": "RugCheck"}.get(host, host)
 
 
 def fetch_json(url: str, ttl: float = 0, timeout: float = 15.0):
@@ -127,18 +171,32 @@ def fetch_json(url: str, ttl: float = 0, timeout: float = 15.0):
         "Accept": "application/json",
     })
     last_err = None
-    for attempt in range(2):
+    for attempt in range(3):
         try:
             with urllib.request.urlopen(req, timeout=timeout) as r:
                 data = json.loads(r.read().decode("utf-8", "replace"))
-            if ttl > 0:
-                with _cache_lock:
-                    _cache[url] = (now_ts(), data)
+            with _cache_lock:
+                _cache[url] = (now_ts(), data)
+            SOURCE_HEALTH[_source_of(url)] = {"ok": True, "last_ok_at": now_ts(), "error": ""}
             return data
-        except Exception as e:  # network / rate limit / bad JSON
+        except urllib.error.HTTPError as e:
             last_err = e
-            if attempt == 0:
-                time.sleep(1.2)
+            if e.code == 429 and attempt < 2:
+                wait = min(fnum(e.headers.get("Retry-After"), 2), 6)
+                time.sleep(max(wait, 1.5 * (attempt + 1)))
+                continue
+            break
+        except Exception as e:
+            last_err = e
+            if attempt < 2:
+                time.sleep(1.2 * (attempt + 1))
+    SOURCE_HEALTH[_source_of(url)] = {"ok": False,
+        "last_ok_at": (SOURCE_HEALTH.get(_source_of(url)) or {}).get("last_ok_at"),
+        "error": str(last_err)[:160]}
+    with _cache_lock:
+        hit = _cache.get(url)
+        if hit:
+            return hit[1]
     raise RuntimeError(f"fetch failed {url.split('?')[0]}: {last_err}")
 
 
@@ -262,6 +320,8 @@ def rug_summary(report: dict | None) -> dict | None:
     return {
         "score_normalised": fnum(report.get("score_normalised"), -1),
         "risks": [r.get("name", "") for r in (report.get("risks") or []) if isinstance(r, dict)],
+        "danger_risks": [r.get("name", "") for r in (report.get("risks") or [])
+                         if isinstance(r, dict) and str(r.get("level", "")).lower() in ("danger", "critical")],
         "mint_authority": bool(report.get("mintAuthority") or token.get("mintAuthority")),
         "freeze_authority": bool(report.get("freezeAuthority") or token.get("freezeAuthority")),
         "lp_locked_pct": (fnum(lp_locked) if lp_locked is not None else None),
@@ -372,6 +432,8 @@ def score_token(t: dict, rug: dict | None, cfg: dict, at: float | None = None) -
     if rug is not None:
         if rug["rugged"]:
             blocks.append("RugCheck flags token as rugged")
+        for risk in rug.get("danger_risks") or []:
+            blocks.append(f"RugCheck danger: {risk}")
         if cfg["block_if_mint_authority"] and rug["mint_authority"]:
             blocks.append("mint authority active — supply can inflate")
         if cfg["block_if_freeze_authority"] and rug["freeze_authority"]:
@@ -391,7 +453,9 @@ def score_token(t: dict, rug: dict | None, cfg: dict, at: float | None = None) -
         verdict = "BLOCK"
     elif rug is None:
         verdict = "WATCH"  # never auto-buy without a rug check
-    elif consensus >= cfg["min_consensus_to_buy"]:
+    elif (consensus >= cfg["min_consensus_to_buy"]
+          and agents[4]["score"] >= cfg["min_momentum_agent"]
+          and agents[6]["score"] >= cfg["min_buy_pressure_agent"]):
         verdict = "BUY"
     elif consensus >= 0.58:
         verdict = "WATCH"
@@ -421,7 +485,7 @@ class Desk:
     def _fresh_state(self) -> dict:
         return {"cash": self.cfg["starting_balance_usd"],
                 "start_balance": self.cfg["starting_balance_usd"],
-                "positions": {}, "trades": [], "cooldowns": {},
+                "positions": {}, "trades": [], "cooldowns": {}, "signals": [],
                 "day": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
                 "day_start_equity": self.cfg["starting_balance_usd"],
                 "created_at": iso()}
@@ -447,6 +511,8 @@ class Desk:
         self.log_lines = (self.log_lines + [line])[-300:]
         try:
             DATA.mkdir(exist_ok=True)
+            if LOG_PATH.exists() and LOG_PATH.stat().st_size > 2_000_000:
+                LOG_PATH.replace(LOG_PATH.with_suffix(".log.1"))
             with LOG_PATH.open("a", encoding="utf-8") as fh:
                 fh.write(f"{iso()} {kind:5s} ${symbol} {msg} {extra}\n")
         except OSError:
@@ -506,34 +572,46 @@ class Desk:
                 "entry_price": eff, "raw_entry_price": price, "qty": qty,
                 "cost_usd": size, "peak_price": eff, "last_price": price,
                 "opened_at": now_ts(), "consensus": consensus, "reason": reason,
-                "url": token["url"],
+                "url": token["url"], "entry_liquidity_usd": token["liquidity_usd"],
+                "last_liquidity_usd": token["liquidity_usd"],
+                "price_updated_at": now_ts(), "partial_done": False,
             }
             self._save_state()
             self.log("BUY", token["symbol"], reason, f"size ${size:.2f} @ {eff:.8g}")
             return {"ok": True, "size_usd": size, "price": eff}
 
-    def paper_sell(self, mint: str, reason: str, price: float | None = None) -> dict:
+    def paper_sell(self, mint: str, reason: str, price: float | None = None,
+                   fraction: float = 1.0) -> dict:
         with self.lock:
             pos = self.state["positions"].get(mint)
             if not pos:
                 return {"ok": False, "error": "no open position for token"}
+            fraction = clamp(fraction, 0.01, 1.0)
             raw = price or pos.get("last_price") or pos["entry_price"]
             eff = raw * (1 - self.cfg["slippage_pct_per_side"] / 100.0)
-            gross = pos["qty"] * eff
+            sell_qty = pos["qty"] * fraction
+            cost_part = pos["cost_usd"] * fraction
+            gross = sell_qty * eff
             fee = gross * self.cfg["fee_pct_per_side"] / 100.0
             proceeds = gross - fee
-            pnl = proceeds - pos["cost_usd"]
+            pnl = proceeds - cost_part
             self.state["cash"] = round(self.state["cash"] + proceeds, 6)
             trade = {"symbol": pos["symbol"], "mint": mint,
                      "entry_price": pos["entry_price"], "exit_price": eff,
-                     "cost_usd": pos["cost_usd"], "proceeds_usd": round(proceeds, 2),
+                     "cost_usd": round(cost_part, 2), "proceeds_usd": round(proceeds, 2),
+                     "fraction": fraction,
                      "pnl_usd": round(pnl, 2),
-                     "pnl_pct": round(pnl / pos["cost_usd"] * 100, 2) if pos["cost_usd"] else 0,
+                     "pnl_pct": round(pnl / cost_part * 100, 2) if cost_part else 0,
                      "opened_at": iso(pos["opened_at"]), "closed_at": iso(),
                      "reason": reason, "entry_reason": pos.get("reason", "")}
             self.state["trades"].append(trade)
-            self.state["cooldowns"][mint] = now_ts() + self.cfg["cooldown_minutes"] * 60
-            del self.state["positions"][mint]
+            if fraction >= 1.0:
+                self.state["cooldowns"][mint] = now_ts() + self.cfg["cooldown_minutes"] * 60
+                del self.state["positions"][mint]
+            else:
+                pos["qty"] -= sell_qty
+                pos["cost_usd"] = round(pos["cost_usd"] - cost_part, 6)
+                pos["partial_done"] = True
             self._save_state()
             self.log("SELL", pos["symbol"], reason,
                      f"{'+' if pnl >= 0 else ''}${pnl:.2f}")
@@ -545,12 +623,17 @@ class Desk:
             if t and t["price_usd"] > 0:
                 pos["last_price"] = t["price_usd"]
                 pos["peak_price"] = max(pos["peak_price"], t["price_usd"])
+                pos["price_updated_at"] = now_ts()
+                pos["last_liquidity_usd"] = t["liquidity_usd"]
             price = pos.get("last_price", pos["entry_price"])
             pnl_pct = (price / pos["entry_price"] - 1) * 100
             peak_pct = (pos["peak_price"] / pos["entry_price"] - 1) * 100
             age_min = (now_ts() - pos["opened_at"]) / 60.0
             reason = None
-            if pnl_pct <= self.cfg["stop_loss_pct"]:
+            entry_liq = pos.get("entry_liquidity_usd") or 0
+            if entry_liq and pos.get("last_liquidity_usd", entry_liq) < entry_liq * (1 - self.cfg["liquidity_drop_exit_pct"] / 100.0):
+                reason = f"liquidity dropped {100 - pos['last_liquidity_usd']/entry_liq*100:.0f}% from entry - exit before it vanishes"
+            elif pnl_pct <= self.cfg["stop_loss_pct"]:
                 reason = f"stop loss {pnl_pct:.1f}%"
             elif pnl_pct >= self.cfg["take_profit_pct"]:
                 reason = f"take profit {pnl_pct:.1f}%"
@@ -561,7 +644,11 @@ class Desk:
                 reason = f"momentum flip 5m {t['price_change']['m5']:.0f}%"
             elif age_min >= self.cfg["time_stop_minutes"] and pnl_pct < 5:
                 reason = f"time stop {age_min:.0f}m, pnl {pnl_pct:.1f}%"
-            if reason:
+            if (not reason and not pos.get("partial_done")
+                    and pnl_pct >= self.cfg["partial_take_profit_pct"]):
+                self.paper_sell(mint, f"partial take profit {pnl_pct:.1f}% (sold {self.cfg['partial_take_profit_fraction']*100:.0f}%, rest rides trailing stop)",
+                                price, fraction=self.cfg["partial_take_profit_fraction"])
+            elif reason:
                 self.paper_sell(mint, reason, price)
         self._save_state()
 
@@ -684,6 +771,14 @@ class Desk:
                 prev = self._seen_verdict.get(r["mint"])
                 if prev != r["verdict"]:
                     self._seen_verdict[r["mint"]] = r["verdict"]
+                    self.state.setdefault("signals", []).append({
+                        "ts": iso(), "symbol": r["symbol"], "mint": r["mint"],
+                        "verdict": r["verdict"], "consensus": r["consensus"],
+                        "price_usd": r["price_usd"], "liquidity_usd": r["liquidity_usd"],
+                        "reason": (r["blocks"][0] if r["blocks"] else
+                                   max(r["agents"], key=lambda a: a["score"])["reason"])})
+                    self.state["signals"] = self.state["signals"][-500:]
+                    self._save_state()
                     if r["verdict"] == "BUY":
                         top = sorted(r["agents"], key=lambda a: -a["score"])[:2]
                         self.log("BUY?", r["symbol"],
@@ -740,6 +835,9 @@ class Desk:
             "wins": wins, "losses": len(trades) - wins, "trade_count": len(trades),
             "win_rate": round(wins / len(trades) * 100, 1) if trades else None,
             "best_trade": best, "daily_loss_hit": self.daily_loss_hit(),
+            "source_health": SOURCE_HEALTH,
+            "signal_stats": {v: sum(1 for x in self.state.get("signals", []) if x["verdict"] == v)
+                             for v in ("BUY", "WATCH", "BLOCK")},
             "agents": AGENT_NAMES,
         }
 
@@ -794,7 +892,18 @@ class Handler(BaseHTTPRequestHandler):
             if u.path == "/api/state":
                 return self._json(DESK.snapshot())
             if u.path == "/api/health":
-                return self._json({"ok": True, "version": VERSION, "paper_only": True})
+                return self._json({"ok": True, "version": VERSION, "paper_only": True,
+                                   "last_scan_at": DESK.last_scan_at,
+                                   "candidates": len(DESK.candidates),
+                                   "source_health": SOURCE_HEALTH})
+            if u.path == "/api/export/signals.csv":
+                buf = io.StringIO(); w = csv.writer(buf)
+                w.writerow(["ts", "symbol", "mint", "verdict", "consensus",
+                            "price_usd", "liquidity_usd", "reason"])
+                for x in DESK.state.get("signals", []):
+                    w.writerow([x.get(k, "") for k in ("ts", "symbol", "mint", "verdict",
+                                "consensus", "price_usd", "liquidity_usd", "reason")])
+                return self._send(200, buf.getvalue().encode(), "text/csv")
             if u.path == "/api/chart":
                 pool = (urllib.parse.parse_qs(u.query).get("pool") or [""])[0]
                 return self._json(chart_data(pool))
@@ -828,6 +937,7 @@ class Handler(BaseHTTPRequestHandler):
                 for k, v in body.items():
                     if k in DEFAULT_CONFIG and k != "port":
                         DESK.cfg[k] = v
+                DESK.cfg = validate_config(DESK.cfg)
                 save_config(DESK.cfg)
                 return self._json({"ok": True, "config": DESK.cfg})
             if u.path == "/api/paper/buy":
@@ -879,6 +989,7 @@ def main(argv=None) -> int:
     ap.add_argument("--scan-once", action="store_true", help="run one live scan, print table, exit")
     ap.add_argument("--port", type=int, default=None)
     ap.add_argument("--no-auto-scan", action="store_true")
+    ap.add_argument("--open", action="store_true", help="open the dashboard in your browser")
     args = ap.parse_args(argv)
     if args.doctor:
         return doctor()
@@ -901,7 +1012,15 @@ def main(argv=None) -> int:
         return 0
     if not args.no_auto_scan:
         threading.Thread(target=scan_loop, args=(DESK,), daemon=True).start()
-    server = ThreadingHTTPServer(("127.0.0.1", int(cfg["port"])), Handler)
+    try:
+        server = ThreadingHTTPServer(("127.0.0.1", int(cfg["port"])), Handler)
+    except OSError:
+        print(f"[ERROR] Port {cfg['port']} is already in use - the desk may already be running.")
+        print(f"Open http://127.0.0.1:{cfg['port']} or run: python app.py --port 8766")
+        return 2
+    if args.open:
+        import webbrowser
+        threading.Timer(1.0, lambda: webbrowser.open(f"http://127.0.0.1:{cfg['port']}")).start()
     print(f"Qodora Astra Trading Desk v{VERSION} (PAPER ONLY)")
     print(f"Open: http://127.0.0.1:{cfg['port']}")
     print("Ctrl+C to stop.")
