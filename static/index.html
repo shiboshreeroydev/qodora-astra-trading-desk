@@ -61,6 +61,10 @@ footer{color:var(--mut);font-size:12px;margin:16px 0 30px}
  <a id="rugLink" target="_blank" rel="noopener">RugCheck ↗</a>
  <a id="jupLink" target="_blank" rel="noopener">Jupiter (manual, own wallet) ↗</a>
  <a href="/api/export/trades.csv">Export trades CSV</a>
+ <a href="/api/export/signals.csv">Export signals CSV</a>
+ <button id="copyMint">Copy mint</button>
+ <label class="sub"><input type="checkbox" id="soundOn" style="width:auto"> Sound on new BUY</label>
+ <span class="sub" id="health"></span>
  <span class="sub" id="status"></span>
 </div>
 
@@ -102,7 +106,7 @@ footer{color:var(--mut);font-size:12px;margin:16px 0 30px}
 <section class="panel" style="margin-top:12px"><b>Live candidates</b>
  <span class="sub">ranked by verdict + consensus · hard BLOCK rules always win over score</span>
  <div style="overflow:auto"><table><thead><tr><th>#</th><th>Token</th><th>Verdict</th><th>Consensus</th>
- <th>Price $</th><th>Liquidity</th><th>Vol 1h</th><th>5m %</th><th>1h %</th><th>Age</th><th>Why / block reason</th></tr></thead>
+ <th>Price $</th><th>Liquidity</th><th>Vol 1h</th><th>5m %</th><th>1h %</th><th>Age</th><th>Rug</th><th>Top10</th><th>Why / block reason</th></tr></thead>
  <tbody id="rows"></tbody></table></div></section>
 
 <section class="panel" style="margin-top:12px"><b>Risk settings</b>
@@ -151,6 +155,16 @@ function render(){
    +(S.daily_loss_hit?" · DAILY LOSS LIMIT HIT — buys paused":"")
    +(S.last_error?" · data note: "+S.last_error:"");
  $("pauseBtn").textContent=S.paused?"Resume auto-scan":"Pause auto-scan";
+ const hh=S.source_health||{};
+ $("health").textContent=["DexScreener","GeckoTerminal","RugCheck"].map(n=>
+   (hh[n]?(hh[n].ok?"🟢":"🔴"):"⚪")+" "+n).join("  ")
+   +" · signals BUY "+(S.signal_stats?.BUY||0)+" / WATCH "+(S.signal_stats?.WATCH||0)+" / BLOCK "+(S.signal_stats?.BLOCK||0);
+ const buyMints=new Set(S.candidates.filter(c=>c.verdict==="BUY").map(c=>c.mint));
+ if(window._prevBuy&&$("soundOn").checked&&[...buyMints].some(m=>!window._prevBuy.has(m))){
+   try{const ctx=new (window.AudioContext||window.webkitAudioContext)();
+   const o=ctx.createOscillator(),g=ctx.createGain();o.frequency.value=880;
+   o.connect(g);g.connect(ctx.destination);g.gain.value=0.08;o.start();o.stop(ctx.currentTime+0.25);}catch(e){}}
+ window._prevBuy=buyMints;
  $("autoPaper").checked=!!S.config.auto_paper_trade;
  const c=sel();
  if(c){selected=c.mint;$("consensus").textContent=c.consensus.toFixed(2);
@@ -178,6 +192,7 @@ function render(){
   <td class="${c.price_change.m5>=0?"grn":"red"}">${c.price_change.m5.toFixed(1)}%</td>
   <td class="${c.price_change.h1>=0?"grn":"red"}">${c.price_change.h1.toFixed(1)}%</td>
   <td>${c.age_hours==null?"—":c.age_hours<1?Math.round(c.age_hours*60)+"m":c.age_hours.toFixed(1)+"h"}</td>
+  <td>${c.rug?c.rug.score_normalised.toFixed(0):"—"}</td><td>${c.rug&&c.rug.top10_pct!=null?c.rug.top10_pct.toFixed(0)+"%":"—"}</td>
   <td class="sub">${c.blocks[0]||[...c.agents].sort((a,b)=>b.score-a.score)[0].reason}</td></tr>`).join("");
  document.querySelectorAll("tr[data-mint]").forEach(tr=>tr.onclick=()=>{selected=tr.dataset.mint;window._chartPool=null;render();});
  $("log").innerHTML=S.log.map(l=>`<div class="row"><span class="sub">${l.time}</span>
@@ -256,6 +271,9 @@ function drawWheel(){const cv=$("wheel"),x=cv.getContext("2d"),W=cv.width,H=cv.h
 $("wheel").onclick=e=>{const r=e.target.getBoundingClientRect(),mx=e.clientX-r.left,my=e.clientY-r.top;
  const hit=wheelHits.find(h=>Math.hypot(h.x-mx,h.y-my)<42);
  if(hit){selected=hit.mint;window._chartPool=null;render();}};
+$("copyMint").onclick=async()=>{const c=sel();if(!c)return;
+ try{await navigator.clipboard.writeText(c.mint);$("status").textContent="mint copied: "+c.mint;}
+ catch(e){prompt("Copy mint address:",c.mint);}};
 $("scanBtn").onclick=async()=>{$("status").textContent="scanning…";await api("/api/scan",{});refresh();};
 $("pauseBtn").onclick=async()=>{await api("/api/pause",{paused:!S.paused});refresh();};
 $("autoPaper").onchange=async e=>{await api("/api/config",{auto_paper_trade:e.target.checked});refresh();};
